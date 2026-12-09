@@ -20,7 +20,7 @@ Security lives in the database (row-level security). The browser only holds the 
 - `js/core.js`: Supabase client, sign-in / sign-up, workspace loading, navigation
 - `js/views.js`: overview, leads, follow-ups, analytics, lead drawer, settings
 - `js/team.js`, `js/admin.js`, `js/earnings.js`, `js/io.js`
-- `setup.sql`, `migrations/002_workspaces_roles.sql`: database schema and policies (already applied)
+- `setup.sql`, `migrations/002_workspaces_roles.sql`, `migrations/003_hardening.sql`: database schema, policies, triggers and functions (already applied)
 
 ## Supabase settings to keep
 - Authentication > Sign In / Providers: **Allow new users to sign up = ON**, **Confirm email = ON**

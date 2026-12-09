@@ -10,6 +10,7 @@ var ACCENTS=['#0F766E','#4F46E5','#2563EB','#0891B2','#16A34A','#EA580C','#DB277
 var STAGE_DOT={'New':'d-gry','Contacted':'d-blu','Demo booked':'d-vio','Demo done':'d-amb','Store setup':'d-cya','Won':'d-grn','Lost':'d-red'};
 var POSITIVE=['Replied','Interested','Demo booked','Demo done','Store setup started','Onboarded'];
 var CFG=window.SHIPDROP_CONFIG||{};
+var RECOVERY=/type=recovery/.test(location.hash);
 
 /* ---------- helpers ---------- */
 function $(s,el){return (el||document).querySelector(s)}
@@ -44,7 +45,7 @@ function siteUrl(){return location.origin+location.pathname}
 function uid(){return S.me&&S.me.id}
 function personName(id){var p=S.people[id];return p?(p.name||p.email||'Member'):''}
 function download(name,text,type){var b=new Blob([text],{type:type||'text/plain'});var a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=name;document.body.appendChild(a);a.click();setTimeout(function(){URL.revokeObjectURL(a.href);a.remove()},500)}
-function csvCell(v){v=v==null?'':String(v);return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v}
+function csvCell(v){v=v==null?'':String(v);if(/^[=+\-@\t\r]/.test(v)&&!/^[+\-]?\d[\d\s.,]*$/.test(v))v="'"+v;return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v}
 function toCsv(rows){return '﻿'+rows.map(function(r){return r.map(csvCell).join(',')}).join('\n')}
 
 /* ---------- permissions ---------- */
@@ -69,7 +70,7 @@ var LISTS={types:['Instagram / WhatsApp seller','D2C brand (own website)','Manuf
 function toDb(o){var r={};Object.keys(o).forEach(function(k){if(!MAP[k]||k==='updated')return;var v=o[k];if(v===undefined)return;if(DATES.indexOf(k)>-1)v=v?String(v).slice(0,10):null;else if(NUMS.indexOf(k)>-1)v=(v===''||v==null)?null:num(v);else if(UUIDS.indexOf(k)>-1)v=v||null;else v=v==null?'':String(v);r[MAP[k]]=v});return r}
 function fromDb(r){var o={};Object.keys(MAP).forEach(function(k){var v=r[MAP[k]];o[k]=v==null?'':v});Object.keys(RO).forEach(function(k){o[k]=r[RO[k]]||''});return o}
 function actFrom(r){return {id:r.id,date:r.date||'',leadId:r.lead_id,platform:r.platform,direction:r.direction||'Outgoing',info:r.info||'',result:r.result||'',nextAction:r.next_action||'',nextDate:r.next_date||'',created:String(r.created_at||'').slice(0,16),user:r.user_id||''}}
-function chk(res){if(res.error){var m=res.error.message||'Database error';var e=new Error(m);if(res.error.code==='PGRST301'||res.status===401||/JWT|not authenticated/i.test(m))e.auth=true;if(/row-level security|permission denied/i.test(m))e.message='You do not have permission to do this';throw e}return res.data}
+function chk(res){if(res.error){var m=res.error.message||'Database error';var e=new Error(m);if(res.error.code==='PGRST301'||res.status===401||/JWT|not authenticated/i.test(m)){e.auth=true;e.message='Your session ended. Please sign in again.';setTimeout(function(){if(!$('.lock'))authScreen('in','Your session ended. Please sign in again.')},300)}if(/row-level security|permission denied/i.test(m))e.message='You do not have permission to do this';throw e}return res.data}
 function todayIso(){return iso(new Date())}
 async function allLeads(org){var out=[],from=0;for(;;){var rows=await C().from('leads').select('*').eq('org_id',org).order('id').range(from,from+999).then(chk);out=out.concat(rows);if(rows.length<1000)break;from+=1000}return out}
 
@@ -101,6 +102,8 @@ async function insertLead(d){var lead=Object.assign({stage:'New',callStatus:'Not
 async function logAct(a,leadCh){var row=await C().from('activities').insert({date:a.date||S.today,lead_id:a.leadId,platform:a.platform,direction:a.direction||'Outgoing',info:a.info||'',result:a.result||'',next_action:a.nextAction||'',next_date:a.nextDate||null}).select().single().then(chk);
  var out={activity:actFrom(row)};if(leadCh&&leadCh.id)out.lead=await sbSave(leadCh);return out}
 async function saveOrgSettings(data){var r=await C().from('org_settings').upsert({org_id:S.org.id,data:data,updated_at:new Date().toISOString()},{onConflict:'org_id'}).select().single().then(chk);S.settings=r.data;S.lists=Object.assign({},LISTS,S.settings.lists||{});return r.data}
+async function serverDupes(items){if(!items.length)return {};var out={};for(var i=0;i<items.length;i+=300){try{var rows=await C().rpc('find_dupes',{o:S.org.id,items:items.slice(i,i+300)}).then(chk);(rows||[]).forEach(function(r){out[r.idx]=r})}catch(e){}}return out}
+function dupeItem(i,d){return {i:i,phones:[d.phone,d.whatsapp,d.alt].filter(Boolean),name:d.business||'',city:d.city||'',site:d.website?String(d.website).toLowerCase().replace(/^https?:\/\/(www\.)?/,'').split(/[\/?#]/)[0]:'',ig:d.instagram?String(d.instagram).toLowerCase().replace(/^.*instagram\.com\//,'').replace(/[\/@?#]/g,''):''}}
 function logEvent(act,tgt,info){try{C().rpc('log_event',{o:S.org.id,act:act,tgt:tgt||'',info:info||{}}).then(function(){})}catch(e){}}
 function upsert(l){if(!l)return;var i=S.leads.findIndex(function(x){return x.id===l.id});if(i>-1)S.leads[i]=l;else S.leads.push(l)}
 function guard(p){return p.catch(function(e){if(e&&e.auth){authScreen('in',e.message==='Please sign in'?'':e.message);throw e}toast(e.message||String(e));throw e})}
@@ -135,19 +138,21 @@ function authScreen(mode,msg,ok){mode=mode||'in';var join=ls('join');
  if(mode==='check'){$('#aRes').onclick=function(){C().auth.resend({type:'signup',email:ok,options:{emailRedirectTo:siteUrl()}}).then(function(r){toast(r.error?r.error.message:'Email sent again')})};return}
  var go=async function(){var c=C();
   if(mode==='in'){var e=$('#aEm').value.trim(),p=$('#aPw').value;if(!e||!p)return err('Enter your email and password');busy('Signing in…');var r=await c.auth.signInWithPassword(capOpt({email:e,password:p,options:{}}));
-   if(r.error){if(/confirm/i.test(r.error.message))return authScreen('check','Please verify your email first. Open the link we sent to '+e+'.',e);return err(/invalid/i.test(r.error.message)?'Wrong email or password':r.error.message)}ls('email',e);boot()}
+   if(r.error){if(/confirm/i.test(r.error.message))return authScreen('check','Please verify your email first. Open the link we sent to '+e+'.',e);return err(authMsg(r.error.message))}ls('email',e);boot()}
   else if(mode==='up'){var nm=$('#aName').value.trim(),bz=$('#aBiz').value.trim(),ph=digits($('#aPh').value),e2=$('#aEm').value.trim(),p2=$('#aPw').value;
    if(!nm)return err('Enter your name');if(!bz)return err('Enter your business name');if(ph.length===12&&ph.slice(0,2)==='91')ph=ph.slice(2);if(!/^[6-9]\d{9}$/.test(ph))return err('Enter a valid 10-digit mobile number');if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e2))return err('Enter a valid email');if(p2.length<8)return err('Password must be at least 8 characters');if(!$('#aTerms').checked)return err('Please accept the Terms and Privacy Policy');
    busy('Creating account…');var data={name:nm,business:bz,phone:ph};if(join)data.invite=join;
    var r2=await c.auth.signUp(capOpt({email:e2,password:p2,options:{emailRedirectTo:siteUrl(),data:data}}));
-   if(r2.error)return err(/registered/i.test(r2.error.message)?'This email already has an account. Sign in instead.':r2.error.message);ls('email',e2);
+   if(r2.error)return err(authMsg(r2.error.message));ls('email',e2);
+   if(r2.data&&r2.data.user&&Array.isArray(r2.data.user.identities)&&!r2.data.user.identities.length)return err('This email already has an account. Sign in, or use Forgot password.');
    if(r2.data&&r2.data.session){boot();return}
    authScreen('check','Account created. We sent a verification link to '+e2+'. Open it, then sign in.',e2)}
-  else if(mode==='forgot'){var e3=$('#aEm').value.trim();if(!e3)return err('Enter your email');busy('Sending…');var r3=await c.auth.resetPasswordForEmail(e3,capOpt({redirectTo:siteUrl()}));if(r3.error)return err(r3.error.message);authScreen('forgot','','If an account exists for '+e3+', a reset link is on its way.')}
-  else if(mode==='reset'){var p4=$('#aPw').value;if(p4.length<8)return err('Password must be at least 8 characters');busy('Saving…');var r4=await c.auth.updateUser({password:p4});if(r4.error)return err(r4.error.message);toast('Password updated');boot()}};
+  else if(mode==='forgot'){var e3=$('#aEm').value.trim();if(!e3)return err('Enter your email');busy('Sending…');var r3=await c.auth.resetPasswordForEmail(e3,capOpt({redirectTo:siteUrl()}));if(r3.error)return err(authMsg(r3.error.message));authScreen('forgot','','If an account exists for '+e3+', a reset link is on its way.')}
+  else if(mode==='reset'){var p4=$('#aPw').value;if(p4.length<8)return err('Password must be at least 8 characters');busy('Saving…');var r4=await c.auth.updateUser({password:p4});if(r4.error)return err(r4.error.message);RECOVERY=false;toast('Password updated');boot()}};
  if(b)b.onclick=function(){go().catch(function(x){err(x.message||String(x))})};
  $$('.lock input').forEach(function(i){i.onkeydown=function(e){if(e.key==='Enter'&&b)b.click()}});
  setTimeout(function(){var f=$('.lock input');if(f&&!f.value)f.focus();else if($('#aPw'))$('#aPw').focus()},60)}
+function authMsg(m){m=String(m||'');if(/rate limit|too many|seconds/i.test(m))return 'Too many attempts right now. Please wait a few minutes and try again.';if(/invalid login/i.test(m))return 'Wrong email or password';if(/registered|already exists/i.test(m))return 'This email already has an account. Sign in instead.';if(/signups not allowed|signup is disabled/i.test(m))return 'New sign-ups are closed right now. Contact the admin.';if(/captcha/i.test(m))return 'Please complete the security check and try again.';if(/password/i.test(m)&&/weak|short|characters/i.test(m))return 'Choose a stronger password (8+ characters, not a common one).';return m}
 function termsModal(){openModal('<div class="mh"><b>Terms and Privacy Policy</b><button class="btn ic sm" data-close>'+I('x')+'</button></div><div class="mb terms">'+
  '<p>Plain-language summary. Please read it before you create an account.</p>'+
  '<h4>Your account</h4><p>You are responsible for your login details and for the people you invite to your team. Use the app only for lawful business work.</p>'+
@@ -157,7 +162,7 @@ function termsModal(){openModal('<div class="mh"><b>Terms and Privacy Policy</b>
  '<h4>Changes</h4><p>These terms may be updated. Continuing to use the app means you accept the updated terms.</p>'+
  '<p class="small">Questions: '+esc(CFG.supportEmail||'info@coderegular.com')+'</p></div><div class="mf"><button class="btn pri" data-close>Close</button></div>')}
 function simpleScreen(title,text,extra){$('#root').innerHTML='<div class="lock"><div class="box wide"><div class="mark">'+esc(appName()[0])+'</div><h2>'+esc(title)+'</h2><p>'+esc(text)+'</p>'+(extra||'')+'<button class="btn" id="aOut" style="width:100%;height:38px;margin-top:8px">Sign out</button></div></div>';$('#aOut').onclick=signOut}
-function signOut(){S.viewOrg=null;var c=C();(c?c.auth.signOut():Promise.resolve()).then(function(){authScreen('in')})}
+function signOut(){S.viewOrg=null;resetFilters();var c=C();(c?c.auth.signOut():Promise.resolve()).then(function(){authScreen('in')})}
 
 /* ---------- boot ---------- */
 var booted=false;
@@ -165,19 +170,20 @@ async function boot(){
  if(!window.supabase){$('#root').innerHTML='<div class="loading"><div><b>Could not load</b><div style="color:var(--mut);margin-top:4px">Check your internet and reload.</div></div></div>';return}
  if(!C()){$('#root').innerHTML='<div class="loading"><div><b>App is not configured</b><div style="color:var(--mut);margin-top:4px">config.js needs the Supabase URL and publishable key.</div></div></div>';return}
  if(!booted){booted=true;var qp=new URLSearchParams(location.search);if(qp.get('join')){ls('join',qp.get('join').slice(0,64));qp.delete('join');history.replaceState(null,'',location.pathname+(qp.toString()?'?'+qp:'')+location.hash)}
-  C().auth.onAuthStateChange(function(ev){if(ev==='PASSWORD_RECOVERY')setTimeout(function(){authScreen('reset')},0)})}
+  C().auth.onAuthStateChange(function(ev){if(ev==='PASSWORD_RECOVERY'){RECOVERY=true;if($('#content'))authScreen('reset')}})}
  var ses=(await C().auth.getSession()).data.session;
- if(/type=recovery/.test(location.hash)&&ses){authScreen('reset');return}
+ if(RECOVERY&&ses){authScreen('reset');return}
  if(!ses){authScreen(ls('join')?'up':'in');return}
  $('#root').innerHTML='<div class="loading"><div class="spin"></div></div>';
  var j=ls('join');if(j){try{var o=await C().rpc('join_org',{token:j}).then(chk);ls('org',o);toast('You joined the team')}catch(e){toast(e.message)}ls('join',null)}
  try{await loadAll()}catch(e){
   if(e.auth){authScreen('in');return}
-  if(e.noOrg){simpleScreen('No workspace yet','Your account is not part of any workspace. Ask the owner to send you their team invite link.');return}
+  if(e.noOrg){simpleScreen('No workspace yet','You are not in any workspace. Open your team\'s invite link again, or start your own workspace.','<input class="inp" id="aWs" placeholder="Your business name"><button class="btn pri" id="aWsGo" style="width:100%;height:38px">Start my own workspace</button>');$('#aWsGo').onclick=function(){var n=$('#aWs').value.trim();if(!n){toast('Enter your business name');return}C().rpc('create_workspace',{ws_name:n}).then(chk).then(function(o){ls('org',o);boot()}).catch(function(x){toast(x.message)})};return}
   if(e.suspended){var others=S.orgs.filter(function(m){return m.org.status==='active'&&m.status==='active'});simpleScreen('Workspace suspended','This workspace has been suspended. Please contact the admin.',others.length?'<button class="btn pri" id="aSw" style="width:100%;height:38px">Switch workspace</button>':'');if($('#aSw'))$('#aSw').onclick=function(){ls('org',others[0].id);boot()};return}
   $('#root').innerHTML='<div class="loading"><div><b>Could not load</b><div style="color:var(--mut);margin-top:4px">'+esc(e.message)+'</div><div style="display:flex;gap:8px;justify-content:center;margin-top:12px"><button class="btn" onclick="location.reload()">Retry</button><button class="btn" onclick="signOut()">Sign out</button></div></div></div>';return}
  applyTheme();shell();route()}
-async function refresh(quiet){try{await loadAll();applyTheme();if(!$('#drawer').classList.contains('on')&&!$('#modal').classList.contains('on')){shell();route()}if(!quiet)toast('Synced')}catch(e){if(e.auth)return authScreen('in');if(!quiet)toast(e.message)}}
+function busyEditing(){var a=document.activeElement;return $('#drawer').classList.contains('on')||$('#modal').classList.contains('on')||S.route==='setup'||(a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName)&&a.id!=='gsearch'&&a.id!=='lq')}
+async function refresh(quiet){if(quiet&&busyEditing())return;try{await loadAll();applyTheme();if(!$('#drawer').classList.contains('on')&&!$('#modal').classList.contains('on')){shell();route()}if(!quiet)toast('Synced')}catch(e){if(e.auth)return authScreen('in');if(!quiet)toast(e.message)}}
 window.addEventListener('focus',function(){if(S.loadedAt&&Date.now()-S.loadedAt>60000&&$('#content'))refresh(true)});
 
 /* ---------- shell ---------- */
@@ -206,9 +212,10 @@ function navHtml(){var cnt={leads:S.leads.length,followups:due()};var items=navI
  var main=items.slice(0,4),rest=items.slice(4);
  $('#bnav').innerHTML=main.map(function(n){return '<a href="#'+n[0]+'" class="'+(S.route===n[0]?'on':'')+'">'+I(n[2])+n[1]+'</a>'}).join('')+(rest.length?'<a id="moreNav" class="'+(rest.some(function(n){return n[0]===S.route})?'on':'')+'">'+I('menu')+'More</a>':'');
  if($('#moreNav'))$('#moreNav').onclick=function(){openModal('<div class="mh"><b>Menu</b><button class="btn ic sm" data-close>'+I('x')+'</button></div><div class="mb menu-l">'+rest.map(function(n){return '<a href="#'+n[0]+'" data-close>'+I(n[2])+n[1]+'</a>'}).join('')+'<a id="mOut">'+I('logout')+'Sign out</a></div>');$('#mOut').onclick=function(){closeModal();signOut()}}}
+function resetFilters(){S.f={q:'',stage:'',call:'',state:'',city:'',type:'',source:'',has:'',prio:'',asg:''};S.sel={};S.limit=100}
 function switchOrg(){var list=S.orgs.filter(function(m){return m.status==='active'});
  openModal('<div class="mh"><b>Switch workspace</b><button class="btn ic sm" data-close>'+I('x')+'</button></div><div class="mb">'+list.map(function(m){return '<div class="trow"><div class="t"><b>'+esc(m.org.name)+'</b><span>'+esc(roleLabel(m.role))+(m.org.status!=='active'?' · suspended':'')+'</span></div>'+(m.id===S.org.id&&!S.viewOrg?'<span class="tag ac">Current</span>':'<button class="btn sm" data-org="'+m.id+'">Open</button>')+'</div>'}).join('')+(isAdm()?'<p class="small" style="margin-top:12px">As admin you can open any client workspace from the Admin page.</p>':'')+'</div>');
- $$('[data-org]').forEach(function(b){b.onclick=function(){ls('org',b.dataset.org);S.viewOrg=null;C().from('profiles').update({current_org:b.dataset.org}).eq('id',uid()).then(function(){});closeModal();boot()}})}
+ $$('[data-org]').forEach(function(b){b.onclick=function(){ls('org',b.dataset.org);S.viewOrg=null;resetFilters();C().from('profiles').update({current_org:b.dataset.org}).eq('id',uid()).then(function(){});closeModal();boot()}})}
 function route(){var h=(location.hash||'#overview').slice(1);if(!$('#content'))return;var p=h.split('/');var items=navItems();
  S.route=items.some(function(n){return n[0]===p[0]})?p[0]:'overview';navHtml();$('#title').textContent=TITLES[S.route];$('#content').scrollTop=0;
  var fn={overview:renderOverview,leads:renderLeads,followups:renderFollowups,analytics:renderAnalytics,earnings:renderEarnings,team:renderTeam,admin:renderAdmin,setup:renderSettings}[S.route];fn();

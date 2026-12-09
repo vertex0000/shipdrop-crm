@@ -1,0 +1,4 @@
+node_modules/
+*.leads.json
+shipdrop-leads*.json
+.DS_Store

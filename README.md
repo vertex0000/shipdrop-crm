@@ -1,27 +1,28 @@
-# ShipDrop Leads
+# ShipDrop CRM
 
-Lead management and analytics dashboard for ShipDrop. The website runs on GitHub Pages and keeps its data in Supabase (Postgres). Team members sign in with email and password.
+Lead management, follow-ups, team assignment, earnings and analytics. Static site on GitHub Pages, data in Supabase.
+
+Live: https://vertex0000.github.io/shipdrop-crm/
+
+## How it works
+- **Anyone can create an account** (name, business, mobile, email, password). Each new account gets its own workspace and is its Owner.
+- **Team invite link** (Team page): people who sign up with it join that workspace as Employees.
+- **Roles:** Owner and Manager see and do everything in the workspace. Employees see only leads assigned to them (or added by them) unless the owner turns on "See all leads". Export, import, assign and delete are per-employee switches.
+- **Lead assignment:** in a lead, in bulk from the Leads table, or automatically (rules by state / city / source / type, then turn by turn).
+- **Admin** (platform owner): sees everyone who joined, every workspace, turns features on/off, sets member and lead limits, suspends accounts, opens any workspace.
+- **Earnings:** clients who joined ShipDrop, monthly ShipDrop earning per client, commission %, payouts, statement CSV.
+- **Import / export:** Excel, CSV or a Google Sheet link, with template, column matching, duplicate check, preview and 24-hour undo.
+
+Security lives in the database (row-level security). The browser only holds the publishable key.
 
 ## Files
+- `index.html`: layout and styles
+- `js/core.js`: Supabase client, sign-in / sign-up, workspace loading, navigation
+- `js/views.js`: overview, leads, follow-ups, analytics, lead drawer, settings
+- `js/team.js`, `js/admin.js`, `js/earnings.js`, `js/io.js`
+- `setup.sql`, `migrations/002_workspaces_roles.sql`: database schema and policies (already applied)
 
-| File | What it is |
-| --- | --- |
-| `index.html` | The whole app (Overview, Leads, Follow-ups, Pipeline, Analytics, Settings) |
-| `map.js` | India states map (DataMeet, simplified) |
-| `config.js` | Supabase Project URL + anon public key |
-| `setup.sql` | Creates the tables and security rules. Run once in Supabase SQL Editor |
-
-## Setup
-
-1. Supabase: new project (region Mumbai) > SQL Editor > paste `setup.sql` > Run.
-2. Authentication > Users > Add user (email + password) for each team member.
-3. Authentication > Sign In / Providers: turn off "Allow new users to sign up".
-4. Project Settings > API: copy Project URL and the anon public key into `config.js`.
-5. GitHub repo > Settings > Pages > Deploy from a branch > `main` / root.
-6. Open the site, sign in, Settings > Import leads > choose `shipdrop-leads.json`.
-
-## Notes
-
-- Never commit the service_role key or any password.
-- Leads JSON files are not kept in this repo (business contact data stays in Supabase).
-- Backup: Settings > Download backup (.json).
+## Supabase settings to keep
+- Authentication > Sign In / Providers: **Allow new users to sign up = ON**, **Confirm email = ON**
+- Authentication > URL Configuration: Site URL `https://vertex0000.github.io/shipdrop-crm/`, redirect URL `https://vertex0000.github.io/shipdrop-crm/**`
+- Authentication > Emails > SMTP: use your own email service (Resend / Brevo). The built-in sender allows only a few emails per hour.
